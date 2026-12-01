@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "spa-endpoint-map"
+version = "1.0.0"
+description = "List the API endpoints, routes and hosts hidden in a single-page application's JavaScript bundles"
+readme = "README.md"
+requires-python = ">=3.8"
+license = {text = "MIT"}
+authors = [{name = "PXLSec", email = "hello@pxlsec.com"}]
+keywords = ["security", "penetration-testing", "javascript", "api", "endpoints", "reconnaissance", "webpack"]
+
+[project.urls]
+Homepage = "https://pxlsec.com/"
+
+[project.scripts]
+spamap = "spamap.cli:main"
+
+[tool.setuptools]
+packages = ["spamap"]
