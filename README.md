@@ -25,14 +25,12 @@ values that look like secrets.
 
 ```sh
 git clone https://github.com/pxlsecurity/spa-endpoint-map && cd spa-endpoint-map
-python3 -m spamap scan examples --print
+python3 -m spamap scan examples --print      # also writes spamap-out/endpoints.html
 ```
 
 ```
 ## API calls
 
-| Method | Path | Parameters | Body fields | Seen in |
-|---|---|---|---|---|
 | Method | Path | Parameters | Body fields | Seen in |
 | DELETE | `/api/admin/users/{t}` | t | - | demo-bundle.js |
 | GET | `/api/invoices/{t}/pdf?download=1` | t, download | - | demo-bundle.js |
@@ -43,6 +41,7 @@ python3 -m spamap scan examples --print
 | GET | `{base}/me` | - | - | demo-bundle.js |
 | PUT | `{base}/users/{t}/roles` | t | roles, notify | demo-bundle.js |
 | GET | `{base}/users/{userId}` | userId | - | demo-bundle.js |
+| GET | `{base}/users?page={t}` | t, page | - | demo-bundle.js |
 ```
 
 `{name}` marks a value filled in at run time (minified code often leaves one-letter names). `{base}` is the API base
