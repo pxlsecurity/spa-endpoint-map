@@ -13,7 +13,11 @@ values that look like secrets.
 - **Uses source maps when they exist.** Original source files inside `.map` files are unpacked and read as well.
 - **Follows the application's own conventions.** Service classes with a base address, request helper functions
   that take the method as an option or argument, download links and client-side navigation are recognised.
+- **Reads minified code correctly.** Regular expressions, template literals and comments are recognised, so a quote
+  inside a regular expression does not hide the rest of the file.
 - **No dependencies.** Python 3.8 or newer, standard library only. A whole application scans in about a second.
+
+![The endpoint map of a demo shop: method, path, parameters and body fields for each API call](docs/report.png)
 
 > `spamap fetch` downloads public static files only. Use the results only on systems you are authorised to test.
 
@@ -29,16 +33,16 @@ python3 -m spamap scan examples --print
 
 | Method | Path | Parameters | Body fields | Seen in |
 |---|---|---|---|---|
-| DELETE | `/api/admin/users/{t}` | t | - | examples/demo-bundle.js |
-| GET | `/api/invoices/{t}/pdf?download=1` | t, download | - | examples/demo-bundle.js |
-| GET | `/api/orders` | - | - | examples/demo-bundle.js |
-| POST | `/api/orders/{t}/refund` | t | - | examples/demo-bundle.js |
-| PATCH | `/api/profile/avatar` | - | - | examples/demo-bundle.js |
-| POST | `/api/reports/export` | - | - | examples/demo-bundle.js |
-| GET | `{base}/me` | - | - | examples/demo-bundle.js |
-| PUT | `{base}/users/{t}/roles` | t | roles, notify | examples/demo-bundle.js |
-| GET | `{base}/users/{userId}` | userId | - | examples/demo-bundle.js |
-| GET | `{base}/users?page={t}` | t, page | - | examples/demo-bundle.js |
+| Method | Path | Parameters | Body fields | Seen in |
+| DELETE | `/api/admin/users/{t}` | t | - | demo-bundle.js |
+| GET | `/api/invoices/{t}/pdf?download=1` | t, download | - | demo-bundle.js |
+| GET | `/api/orders` | - | - | demo-bundle.js |
+| POST | `/api/orders/{t}/refund` | t | - | demo-bundle.js |
+| PATCH | `/api/profile/avatar` | - | - | demo-bundle.js |
+| POST | `/api/reports/export` | - | - | demo-bundle.js |
+| GET | `{base}/me` | - | - | demo-bundle.js |
+| PUT | `{base}/users/{t}/roles` | t | roles, notify | demo-bundle.js |
+| GET | `{base}/users/{userId}` | userId | - | demo-bundle.js |
 ```
 
 `{name}` marks a value filled in at run time (minified code often leaves one-letter names). `{base}` is the API base
@@ -62,8 +66,10 @@ spamap fetch https://app.example.com/ -o files
 spamap fetch https://app.example.com/ -o files --allow-host cdn.example.com   # scripts served from another host
 ```
 
-`fetch` requests the start page, the scripts it loads, lazy-loaded chunks named inside those scripts (webpack, Vite
-and esbuild styles) and their source maps. It sends `GET` requests for static files only, to the page's own host
+`fetch` requests the start page, the scripts it loads, lazy-loaded chunks and their source maps. For webpack it
+works out the chunk file names from the loader's naming function and the chunk numbers used across all scripts; for
+Vite and esbuild it follows the `import("./chunk.js")` references. Checked against running Angular, Next.js and Vite
+applications: every script of each build was found. It sends `GET` requests for static files only, to the page's own host
 unless you allow others, at five requests per second by default.
 
 **2. Scan.**
@@ -74,7 +80,8 @@ spamap scan files -o out
 
 | File | Content |
 |---|---|
-| `out/endpoints.md` | The report: API calls, paths with unknown method, WebSocket and event streams, GraphQL operations, routes, hosts, values to review |
+| `out/endpoints.html` | The report for reading: counters, a filter box, API calls, paths with unknown method, WebSocket and event streams, values to review, GraphQL operations, hosts, routes |
+| `out/endpoints.md` | The same content as Markdown, for pasting into notes or a report |
 | `out/endpoints.json` | The same, for scripts |
 | `out/endpoints.csv` | One line per endpoint, for a spreadsheet |
 
@@ -93,7 +100,10 @@ spamap scan files -o out
 | `fetch(url, {method: ...})`, `axios({url, method})`, `$.ajax({url, type})` | method and path |
 | `xhr.open("PATCH", url)` | method and path |
 | the application's own helper: `api("/team/users", {method: "POST"})` or `api("/switch", "POST", body)` | method and path; `POST/PUT` when the code chooses between two |
-| the same helper with the path alone: `api("/api/profile")` | `GET?`: almost always a GET, but not proven by the code next to it |
+| the same helper with the path alone or with a condition: `api("/api/profile")`, `useData("/api/items", enabled)` | `GET?`: an informed guess |
+| the same helper with a data object: `api("/api/import", {ids})` | `POST?`: an informed guess |
+| the key of a data-fetching hook: `queryKey: ["/api/me/settings"]` | `GET?` |
+| a path kept in a variable: `const u = "/api/orders/" + id; ... fetch(u, {method: "POST"})` | the method from the place where the variable is used |
 | a service class: `this.host = base + "/api/Cards"`, then `this.http.get(this.host + "/" + id)` | the completed path `{base}/api/Cards/{id}` with its method |
 | `const K = "/api/research"` used later as `K + "/" + id` | the completed path `/api/research/{id}` |
 | `href`, `src`, `window.open(...)`, `location.replace(...)` pointing at an API path | `GET` (a download or redirect) |
@@ -111,18 +121,18 @@ appear under Hosts and not as endpoints. Paths used only in comparisons or as pl
 
 Measured on production builds of five applications:
 
-| Application | Built with | API endpoints found | Method known | Likely GET | Method unknown |
+| Application | Built with | API endpoints found | Method known | Method likely (`GET?`, `POST?`) | Method unknown |
 |---|---|---|---|---|---|
-| OWASP Juice Shop 17 | Angular | 95 | 90 | 0 | 5 |
-| Keycloak 26 admin console | React, Vite | 350 | 326 | 2 | 22 |
-| Our reporting product | React, Next.js | 80 | 74 | 1 | 5 |
-| Our threat exposure product | React, Next.js | 19 | 16 | 0 | 3 |
-| Our scanner product | React, Next.js | 57 | 22 | 10 | 25 |
+| OWASP Juice Shop 17 | Angular | 97 | 92 | 0 | 5 |
+| Keycloak 26 admin console | React, Vite | 353 | 326 | 3 | 24 |
+| Our reporting product | React, Next.js | 81 | 75 | 1 | 5 |
+| Our threat exposure product | React, Next.js | 53 | 47 | 2 | 4 |
+| Our scanner product | React, Next.js | 73 | 29 | 34 | 10 |
 
 For Juice Shop, whose API is public, a sample of about 25 user, basket and product endpoints was compared with the
-real API and matched; the full list was not compared. The last
-row shows the weak spot: when an application stores each path in a variable and makes the request elsewhere, the
-path is found but its method is not.
+real API and matched; the full list was not compared. The last row shows the weak spot: an application that sends
+every request through its own data-fetching hooks. The paths are found, but for many of them the method is an
+informed guess and not read from the code.
 
 ## Feed authz-matrix
 
@@ -139,8 +149,8 @@ spamap scan files -o out --authz-matrix --base-url https://api.example.com --own
 
 - It reads text; it does not run the code. A URL built in several steps far apart, or fetched from a configuration
   endpoint at run time, will be missed or reported with an unknown method.
-- When a path is stored in a variable and the request is made somewhere else, the path is found but the method
-  shows as `?`. `GET?` marks a guess: check it before relying on it.
+- A method ending in `?` is a guess from how the path is used. It is right most of the time, not always: confirm it.
+- A path used far from where it is built (more than a screen of code away, or in another file) keeps the method `?`.
 - Names inside `{}` come from the code. In minified code they are often single letters.
 - The list of possible secrets is a prompt for review, not a verdict. Many front-end keys are public by design.
 

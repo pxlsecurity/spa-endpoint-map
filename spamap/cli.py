@@ -8,7 +8,7 @@ from . import __version__
 from .analyze import scan_paths
 from .fetch import fetch
 from .httpc import Client
-from .report import to_authz_matrix, to_csv, to_json, to_markdown
+from .report import to_authz_matrix, to_csv, to_html, to_json, to_markdown
 
 
 def say(text=""):
@@ -39,7 +39,8 @@ def cmd_scan(args):
         say("error: no JavaScript, HTML or source map files found")
         return 2
     os.makedirs(args.out, exist_ok=True)
-    outputs = {"endpoints.md": to_markdown(result), "endpoints.json": to_json(result), "endpoints.csv": to_csv(result)}
+    outputs = {"endpoints.html": to_html(result), "endpoints.md": to_markdown(result), "endpoints.json": to_json(result),
+               "endpoints.csv": to_csv(result)}
     if args.authz_matrix:
         if not args.base_url:
             say("error: --authz-matrix needs --base-url (the address of the API)")
@@ -51,9 +52,10 @@ def cmd_scan(args):
     apis = [e for e in result.endpoints.values() if e.kind == "api"]
     say(f"{len(result.files)} file(s) read: {len(apis)} API endpoints "
         f"({sum(e.confidence == 'called' for e in apis)} with a known method, "
-        f"{sum(e.confidence == 'likely' for e in apis)} likely GET), {len(result.routes)} routes, "
+        f"{sum(e.confidence == 'likely' for e in apis)} with a likely method), {len(result.routes)} routes, "
         f"{len(result.hosts)} hosts, {len(result.graphql)} GraphQL operations, {len(result.secrets)} value(s) to review")
-    say(f"reports: {', '.join(os.path.join(args.out, n) for n in outputs)}")
+    say(f"reports: {os.path.join(args.out, 'endpoints.html')} (open in a browser); also "
+        + ", ".join(n for n in outputs if n != "endpoints.html") + " in the same folder")
     if args.print:
         print(outputs["endpoints.md"])
     return 0

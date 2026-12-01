@@ -54,6 +54,8 @@ _NOT_A_REQUEST = re.compile(r"(?:\.(?:add|push|has|set|includes|append|navigate|
                             r"error|info|debug|test|match|join|concat|indexOf|invalidateQueries|removeQueries|prefetch|"
                             r"revalidatePath|setItem|getItem|removeItem|emit|on|off|createElement|querySelector)|"
                             r"\b(?:require|import|Error|String|RegExp|URL|encodeURIComponent|t|i18n|translate|Symbol))\(\s*$")
+_QUERY_KEY = re.compile(r"\b(?:queryKey|queryKeys?)\s*:\s*\[\s*$")
+_LATER_METHOD = re.compile(r",\s*[\"'](GET|POST|PUT|PATCH|DELETE)[\"']\s*[,)]", re.I)
 _REQUEST_OPTION = re.compile(r"\b(data|headers|dataType|params|responseType|baseURL|withCredentials|body|success)\b\s*:")
 _INLINE_SCRIPT = re.compile(r"<script\b([^>]*)>(.*?)</script\s*>", re.S | re.I)
 _NOT_CODE = re.compile(r"type\s*=\s*[\"']?(application/(ld\+)?json|text/(template|html|x-template)|importmap)", re.I)
@@ -187,17 +189,56 @@ def _how_called(text, lit):
         words = sorted({w.upper() for w in _METHOD_WORD.findall(named.group(1))}) if named else []
         if words:
             return "/".join(words), "called", "fetch"
-    if _ANY_CALL.search(before):                     # helper("/api/x", "POST", body)
-        positional = _METHOD_ARG_NEXT.match(text[lit.end:lit.end + 30])
-        if positional:
-            return positional.group(1).upper(), "called", "fetch"
     if _NAVIGATION.search(before):
         return "GET", "called", "route"
     if _LINK.search(before):
         return "GET", "called", "link"
-    if _ANY_CALL.search(before) and not _NOT_A_REQUEST.search(before) and _SOLE_ARGUMENT.match(text[lit.end:lit.end + 4]):
-        return "GET?", "likely", "helper"            # helper("/api/x"): passed alone to the app's own function
+    if _QUERY_KEY.search(before):
+        return "GET?", "likely", "helper"            # queryKey: ["/api/x"]: the key of a data-fetching hook
+    if _ANY_CALL.search(before) and not _NOT_A_REQUEST.search(before):
+        # The path is the first argument of one of the application's own functions.
+        rest = text[lit.end:lit.end + 400]
+        depth, stop = 0, len(rest)
+        for index, ch in enumerate(rest):
+            if ch in "({[":
+                depth += 1
+            elif ch in ")}]":
+                if depth == 0:
+                    stop = index + 1
+                    break
+                depth -= 1
+        rest = rest[:stop]
+        named = _LATER_METHOD.search(rest)
+        if named:
+            return named.group(1).upper(), "called", "fetch"      # helper(path, body, "PUT")
+        if _SOLE_ARGUMENT.match(rest):
+            return "GET?", "likely", "helper"                    # helper(path)
+        if re.match(r"^\s*,\s*\{", rest):
+            return "POST?", "likely", "helper"                   # helper(path, {body})
+        if re.match(r"^\s*,", rest):
+            return "GET?", "likely", "helper"                    # helper(path, something)
     return "?", "hinted", ""
+
+
+class _Span:
+    def __init__(self, start, end):
+        self.start, self.end = start, end
+
+
+def _follow_variable(text, name, position, reach=900):
+    """How the variable that holds a path is used in the code that follows its assignment."""
+    window = text[position:position + reach]
+    again = re.search(r"(?<![\w$.])" + re.escape(name) + r"\s*=[^=]", window)
+    if again:
+        window = window[:again.start()]
+    best = ("?", "hinted", "")
+    for use in list(re.finditer(r"(?<![\w$.\"'])" + re.escape(name) + r"(?![\w$:\"'])", window))[:4]:
+        result = _how_called(text, _Span(position + use.start(), position + use.end()))
+        if result[1] == "called":
+            return result
+        if result[1] == "likely" and best[1] == "hinted":
+            best = result
+    return best
 
 
 def _clean_path(value):
@@ -300,6 +341,11 @@ def scan_text(text, name, result):
         if not re.search(r"[A-Za-z]{2}", re.sub(r"\{\w+\}", "", path)):
             continue                                  # nothing but run-time values, such as /{id}
         method, confidence, style = _how_called(text, lit)
+        if confidence == "hinted":
+            # const u = "/api/x/" + id;  ...  fetch(u, {method: "POST"})  : judge by where the variable is used
+            holder = _ASSIGN.search(text[max(0, lit.start - 40):lit.start])
+            if holder and text[lit.end:lit.end + 1] in (",", ";", "\n", ")", "}"):
+                method, confidence, style = _follow_variable(text, holder.group(1), lit.end)
         if style == "route" or (style == "link" and not API_HINT.search(path)):
             result.routes.setdefault(path, set()).add(name)
             continue
@@ -314,7 +360,7 @@ def scan_text(text, name, result):
             keys = _object_keys(text, lit.end) if style == "client" and method in ("POST", "PUT", "PATCH") else []
             _add(result, method, path, "socket" if style == "socket" else "api", "called", keys, name)
         elif confidence == "likely":
-            _add(result, "GET?", path, "api", "likely", [], name)
+            _add(result, method, path, "api", "likely", [], name)
         elif API_HINT.search(path) or path.startswith("{base}"):
             _add(result, "?", path, "api", "hinted", [], name)
         elif lit.joined or path.count("/") >= 2:
@@ -352,13 +398,17 @@ def unpack_sourcemap(path):
 
 def scan_paths(paths, use_sourcemaps=True):
     result = Result()
-    files = []
+    files, shown = [], {}
     for path in paths:
         if os.path.isdir(path):
             for folder, _, names in os.walk(path):
-                files += [os.path.join(folder, n) for n in sorted(names)]
+                for found in sorted(names):
+                    full = os.path.join(folder, found)
+                    files.append(full)
+                    shown[full] = os.path.relpath(full, path)      # names in the report are relative to the scanned folder
         else:
             files.append(path)
+            shown[path] = os.path.basename(path)
     for path in files:
         lower = path.lower()
         if lower.endswith(".map") and use_sourcemaps:
@@ -380,7 +430,7 @@ def scan_paths(paths, use_sourcemaps=True):
         if lower.endswith((".html", ".htm")):
             # only the code inside <script> blocks: links and structured data in the page are not API calls
             text = "\n;\n".join(body for attrs, body in _INLINE_SCRIPT.findall(text) if not _NOT_CODE.search(attrs))
-        scan_text(text, os.path.relpath(path), result)
+        scan_text(text, shown[path], result)
     seen, unique = set(), []
     for item in result.secrets:
         key = (item["type"], item["value"])

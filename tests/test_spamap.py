@@ -38,6 +38,12 @@ class Lexer(unittest.TestCase):
         self.assertEqual(self.values("var re=/it's/;\nw=\"ok\";"), ["ok"])
         self.assertEqual(self.values('u="https://h.example/a"; // tail'), ["https://h.example/a"])
 
+    def test_regular_expressions_do_not_break_string_reading(self):
+        js = 'a=x.replace(/"/g,"&quot;").split(/[\'"]/);b=c/2/d;e=f?/it"s/.test(g):"/api/after-regex";h=i/j;k="/api/last"'
+        self.assertEqual(self.values(js), ["&quot;", "/api/after-regex", "/api/last"])
+        self.assertEqual(self.values('r=/[/"]+/i;u=`/api/${a/b}/x`;return/"/.test(v)?"/api/y":"n"'),
+                         ["/api/{b}/x", "/api/y", "n"])
+
     def test_placeholder_names(self):
         self.assertEqual(placeholder("this.apiBase"), "{apiBase}")
         self.assertEqual(placeholder("encodeURIComponent(e.id)"), "{id}")
@@ -87,6 +93,26 @@ class Analysis(unittest.TestCase):
                                          ("POST", "/api/auth/shared/switch"), ("POST", "/team/users/{id}/activation"),
                                          ("POST/PUT", "/team/users")])
         self.assertEqual(sorted(result.routes), ["/pricing", "/settings/team"])
+
+    def test_helpers_with_extra_arguments_and_query_keys(self):
+        found, _ = endpoints('''
+            h=lC("/api/domains","domains"===e); await sz("/api/me/llm-model",{llm_model_key:n||null},"PUT");
+            t=await sz("/api/reports/import",{finding_ids:h}); await lS("/api/scans/"+v+"/start",{},"POST",id);
+            r=useQuery({queryKey:["/api/me/settings"],queryFn:()=>z()}); label(t("/api/not-a-request",1));
+        ''')
+        self.assertEqual(sorted(found), [("?", "/api/not-a-request"), ("GET?", "/api/domains"), ("GET?", "/api/me/settings"),
+                                         ("POST", "/api/scans/{v}/start"), ("POST?", "/api/reports/import"),
+                                         ("PUT", "/api/me/llm-model")])
+
+    def test_path_kept_in_a_variable(self):
+        found, _ = endpoints('''
+            function a(id){const u="/api/orders/"+id+"/refund";log("refund");return fetch(u,{method:"POST",body:b})}
+            function b(d){let m="/api/scans?limit=25&offset="+25*d,g=useQuery({queryKey:[m],queryFn:()=>q(m)});return g}
+            function c(){var w="/api/export/all";w="/api/other";return 1}
+        ''')
+        self.assertEqual(found[("POST", "/api/orders/{id}/refund")].confidence, "called")
+        self.assertIn(("GET?", "/api/scans?limit=25&offset={d}"), found)
+        self.assertIn(("?", "/api/export/all"), found)
 
     def test_service_base_address_in_a_class(self):
         found, _ = endpoints('''
@@ -188,10 +214,13 @@ class FetchAndScan(unittest.TestCase):
         self.assertEqual(found[("POST", "/api/billing/{invoiceId}/pay")]["body_keys"], ["amount", "currency"])
         self.assertNotIn(("GET", "/api/from-a-library"), found)
         requests = json.load(open(os.path.join(out, "authz-requests.json")))
-        self.assertEqual(sorted(r["url"] for r in requests), ["https://app.example/api/reports",
+        self.assertEqual(sorted(r["url"] for r in requests), ["https://app.example/api/boot",       # var boot=...; fetch(boot)
+                                                              "https://app.example/api/reports",
                                                               "https://app.example/api/session"])
         self.assertIn("/api/admin/impersonate", open(os.path.join(out, "endpoints.md")).read())
         self.assertIn("POST,/api/admin/impersonate", open(os.path.join(out, "endpoints.csv")).read())
+        page = open(os.path.join(out, "endpoints.html")).read()
+        self.assertIn("<td class='m POST'>POST</td><td><code>/api/admin/impersonate</code>", page)
 
 
 if __name__ == "__main__":

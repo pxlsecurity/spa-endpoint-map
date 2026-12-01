@@ -21,7 +21,7 @@ _WRAPPERS = re.compile(r"^(?:encodeURIComponent|encodeURI|String|escape|parseInt
 _EXPR = r"[A-Za-z_$][\w$]*(?:\??\.[A-Za-z_$][\w$]*|\[[\w$'\".]{1,30}\])*(?:\([\w$.,\s]{0,60}\))?"
 _GAP_EXPR = re.compile(r"^\s*\+\s*\(?\s*(" + _EXPR + r")\s*\)?\s*\+\s*$")
 _GAP_PLUS = re.compile(r"^\s*\+\s*$")
-_TAIL_EXPR = re.compile(r"^\s*\+\s*\(?\s*(" + _EXPR + r")\s*\)?(?!\s*[\w$(\[.])")
+_TAIL_EXPR = re.compile(r"^\s*\+\s*\(?\s*(?:\d+\s*\*\s*)?(" + _EXPR + r")\s*\)?(?!\s*[\w$(\[.])")
 _HEAD_EXPR = re.compile(r"(" + _EXPR + r")\s*\+\s*$")
 
 
@@ -98,6 +98,50 @@ def _read_template(text, i):
     return None, i + 1
 
 
+_REGEX_AFTER = set("(,=:[!&|?{};+-*%<>~^")
+_REGEX_AFTER_WORD = {"return", "typeof", "case", "in", "of", "do", "else", "void", "delete", "throw", "new", "yield",
+                     "await"}
+
+
+def _regex_end(text, i):
+    """If the slash at i opens a regular expression literal, return the position after it; otherwise None.
+
+    A quote inside a regular expression such as /["']/ must not be read as the start of a string.
+    """
+    j = i - 1
+    while j >= 0 and text[j] in " \t\r\n":
+        j -= 1
+    if j >= 0:
+        prev = text[j]
+        if prev.isalnum() or prev in "_$":
+            k = j
+            while k >= 0 and (text[k].isalnum() or text[k] in "_$"):
+                k -= 1
+            if text[k + 1:j + 1] not in _REGEX_AFTER_WORD:
+                return None                      # a value came before: this slash divides
+        elif prev not in _REGEX_AFTER:
+            return None
+    n, j, in_class = len(text), i + 1, False
+    while j < n and j - i < 3000:
+        ch = text[j]
+        if ch == "\\":
+            j += 2
+            continue
+        if ch == "\n":
+            return None
+        if ch == "[":
+            in_class = True
+        elif ch == "]":
+            in_class = False
+        elif ch == "/" and not in_class:
+            j += 1
+            while j < n and text[j].isalpha():
+                j += 1
+            return j
+        j += 1
+    return None
+
+
 def literals(text):
     """Every string literal, in order of appearance."""
     found, i, n = [], 0, len(text)
@@ -111,6 +155,10 @@ def literals(text):
             if text[i + 1] == "*":
                 end = text.find("*/", i + 2)
                 i = n if end == -1 else end + 2
+                continue
+            end = _regex_end(text, i)
+            if end:
+                i = end
                 continue
         if ch in "'\"":
             value, end = _read_quoted(text, i, ch)
