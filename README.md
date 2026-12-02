@@ -1,7 +1,5 @@
 # spa-endpoint-map (`spamap`)
 
-[![tests](https://github.com/pxlsecurity/spa-endpoint-map/actions/workflows/tests.yml/badge.svg)](https://github.com/pxlsecurity/spa-endpoint-map/actions/workflows/tests.yml)
-
 List the API endpoints hidden in a single-page application's JavaScript, without sending a request to the API.
 
 A modern web application ships its whole client to the browser: every API call any role can make is somewhere in the
@@ -11,12 +9,11 @@ values that look like secrets.
 
 - **Scanning is offline.** `spamap scan` reads files from disk and sends nothing.
 - **Understands minified code.** Paths split across concatenations, template literals and `.concat()` calls are put
-  back together: `"/api/users/"+e.id+"/roles"` becomes `/api/users/{id}/roles`.
+  back together: `"/api/users/"+e.id+"/roles"` becomes `/api/users/{id}/roles`. Regular expressions and comments are
+  recognised, so a quote inside a regular expression does not hide the rest of the file.
 - **Uses source maps when they exist.** Original source files inside `.map` files are unpacked and read as well.
 - **Follows the application's own conventions.** Service classes with a base address, request helper functions
   that take the method as an option or argument, download links and client-side navigation are recognised.
-- **Reads minified code correctly.** Regular expressions, template literals and comments are recognised, so a quote
-  inside a regular expression does not hide the rest of the file.
 - **No dependencies.** Python 3.8 or newer, standard library only.
 
 ![The endpoint map of OWASP Juice Shop: method, path, parameters and body fields for each API call](docs/report.png)
