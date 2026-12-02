@@ -45,6 +45,7 @@ _NAVIGATION = re.compile(r"(?:[\"']routerLink[\"']\s*,\s*|\.navigate(?:ByUrl)?\(
 _NOT_A_USE = re.compile(r"(?:[!=]==?\s*|\.(?:replace|replaceAll|split|indexOf|lastIndexOf|includes|startsWith|endsWith|"
                         r"match|test|search)\(\s*|\b(?:placeholder|title|label|alt|children|description|text|message|"
                         r"tooltip|helperText|example|hint)[\"']?\s*:\s*|\bcase\s+)$")
+_XML_NAME = re.compile(r"^/[A-Za-z][\w\-]*:[A-Za-z][\w\-]*$")       # "/xdp:xdp": a name in a document, not a path
 _COMPARED_AFTER = re.compile(r"^\s*[!=]==?")
 _MEMBER_ASSIGN = re.compile(r"\bthis\.([A-Za-z_$][\w$]*)\s*=\s*(?:[\w$.]{1,60}\s*\+\s*)?$")
 _MEMBER_CALL = re.compile(r"\.(get|post|put|patch|delete)\s*(?:<[^<>()]{0,80}>)?\(\s*this\.([A-Za-z_$][\w$]*)\s*[,)]", re.I)
@@ -294,7 +295,7 @@ def scan_text(text, name, result):
 
     for match in _MEMBER_CALL.finditer(text):       # this.http.get(this.host)
         value = member_value(match.group(2), match.start())
-        if value and (PATH.match(value) or RELATIVE.match(value)):
+        if value and (PATH.match(value) or RELATIVE.match(value)) and not _XML_NAME.match(value):
             _add(result, match.group(1).upper(), value, "api", "called", [], name)
 
     for lit in lits:
@@ -336,7 +337,7 @@ def scan_text(text, name, result):
                      _object_keys(text, lit.end) if style == "client" and method in ("POST", "PUT", "PATCH") else [], name)
             continue
         path = _clean_path(value)
-        if not (PATH.match(path) or RELATIVE.match(path)) or STATIC.search(path):
+        if not (PATH.match(path) or RELATIVE.match(path)) or STATIC.search(path) or _XML_NAME.match(path):
             continue
         if not re.search(r"[A-Za-z]{2}", re.sub(r"\{\w+\}", "", path)):
             continue                                  # nothing but run-time values, such as /{id}

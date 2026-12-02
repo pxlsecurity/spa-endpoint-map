@@ -223,5 +223,18 @@ class FetchAndScan(unittest.TestCase):
         self.assertIn("<td class='m POST'>POST</td><td><code>/api/admin/impersonate</code>", page)
 
 
+
+class NotPaths(unittest.TestCase):
+    def test_names_from_documents_are_not_endpoints(self):
+        from spamap.analyze import Result, scan_text
+        result = Result()
+        scan_text('function c(e){return e.get("/xdp:xdp")?1:2} http.get("/api/items:batchGet"); http.get("/api/x")',
+                  "lib.js", result)
+        paths = {e.path for e in result.endpoints.values()} if isinstance(result.endpoints, dict) else \
+            {e.path if hasattr(e, "path") else e["path"] for e in result.endpoints}
+        self.assertNotIn("/xdp:xdp", paths)
+        self.assertIn("/api/items:batchGet", paths)
+        self.assertIn("/api/x", paths)
+
 if __name__ == "__main__":
     unittest.main()
