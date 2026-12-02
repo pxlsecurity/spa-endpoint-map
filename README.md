@@ -1,5 +1,7 @@
 # spa-endpoint-map (`spamap`)
 
+[![tests](https://github.com/pxlsecurity/spa-endpoint-map/actions/workflows/tests.yml/badge.svg)](https://github.com/pxlsecurity/spa-endpoint-map/actions/workflows/tests.yml)
+
 List the API endpoints hidden in a single-page application's JavaScript, without sending a request to the API.
 
 A modern web application ships its whole client to the browser: every API call any role can make is somewhere in the
@@ -15,9 +17,9 @@ values that look like secrets.
   that take the method as an option or argument, download links and client-side navigation are recognised.
 - **Reads minified code correctly.** Regular expressions, template literals and comments are recognised, so a quote
   inside a regular expression does not hide the rest of the file.
-- **No dependencies.** Python 3.8 or newer, standard library only. A whole application scans in about a second.
+- **No dependencies.** Python 3.8 or newer, standard library only.
 
-![The endpoint map of a demo shop: method, path, parameters and body fields for each API call](docs/report.png)
+![The endpoint map of OWASP Juice Shop: method, path, parameters and body fields for each API call](docs/report.png)
 
 > `spamap fetch` downloads public static files only. Use the results only on systems you are authorised to test.
 
@@ -67,8 +69,8 @@ spamap fetch https://app.example.com/ -o files --allow-host cdn.example.com   # 
 
 `fetch` requests the start page, the scripts it loads, lazy-loaded chunks and their source maps. For webpack it
 works out the chunk file names from the loader's naming function and the chunk numbers used across all scripts; for
-Vite and esbuild it follows the `import("./chunk.js")` references. Checked against running Angular, Next.js and Vite
-applications: every script of each build was found. It sends `GET` requests for static files only, to the page's own host
+Vite and esbuild it follows the `import("./chunk.js")` references. Checked against one running application of each kind: every script was found for the Angular and Vite builds;
+for Next.js the lazy-loaded chunks were found and the endpoint list matched a scan of the full build. It sends `GET` requests for static files only, to the page's own host
 unless you allow others, at five requests per second by default.
 
 **2. Scan.**
@@ -148,7 +150,7 @@ spamap scan files -o out --authz-matrix --base-url https://api.example.com --own
 
 - It reads text; it does not run the code. A URL built in several steps far apart, or fetched from a configuration
   endpoint at run time, will be missed or reported with an unknown method.
-- A method ending in `?` is a guess from how the path is used. It is right most of the time, not always: confirm it.
+- A method ending in `?` is a guess from how the path is used. How often it is right has not been measured: confirm it.
 - A path used far from where it is built (more than a screen of code away, or in another file) keeps the method `?`.
 - Names inside `{}` come from the code. In minified code they are often single letters.
 - The list of possible secrets is a prompt for review, not a verdict. Many front-end keys are public by design.
