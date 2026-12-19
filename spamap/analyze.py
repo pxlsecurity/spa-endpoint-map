@@ -439,10 +439,16 @@ def scan_paths(paths, use_sourcemaps=True):
             seen.add(key)
             unique.append(item)
     result.secrets = unique
-    # A path seen both as a real call and as a weaker guess: keep only the stronger one.
-    called = {key[1] for key, e in result.endpoints.items() if e.confidence == "called"}
-    likely = {key[1] for key, e in result.endpoints.items() if e.confidence == "likely"}
+    # A guess is dropped only when a real call confirms it: same path and a matching method. A GET call does not
+    # confirm a POST? guess on that path; both stay (report, 19 Dec 2026). A bare "?" goes once anything is known.
+    confirms = {"GET?": {"GET", "HEAD"}, "POST?": {"POST", "PUT", "PATCH"}}
+    called = {}
+    for (method, path), e in result.endpoints.items():
+        if e.confidence == "called":
+            called.setdefault(path, set()).add(method)
+    known = set(called) | {key[1] for key, e in result.endpoints.items() if e.confidence == "likely"}
     for key in [k for k, e in result.endpoints.items()
-                if (e.confidence == "likely" and k[1] in called) or (e.confidence == "hinted" and k[1] in called | likely)]:
+                if (e.confidence == "likely" and called.get(k[1], set()) & confirms.get(k[0], set()))
+                or (e.confidence == "hinted" and k[1] in known)]:
         del result.endpoints[key]
     return result

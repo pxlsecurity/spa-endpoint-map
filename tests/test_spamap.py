@@ -238,3 +238,27 @@ class NotPaths(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class GuessesNextToCalls(unittest.TestCase):
+    """A guess on a path is dropped only when a call with a matching method confirms it (report, 19 Dec 2026)."""
+
+    def found(self, js):
+        folder = tempfile.mkdtemp()
+        with open(os.path.join(folder, "app.js"), "w") as handle:
+            handle.write(js)
+        return {(e.method, e.path) for e in scan_paths([folder]).endpoints.values()}
+
+    def test_post_guess_survives_get_call(self):
+        got = self.found('fetch("/api/orders");apiSend("/api/orders",{item:1});')
+        self.assertIn(("GET", "/api/orders"), got)
+        self.assertIn(("POST?", "/api/orders"), got)
+
+    def test_get_guess_survives_post_call(self):
+        got = self.found('fetch("/api/orders",{method:"POST"});apiGet("/api/orders");')
+        self.assertIn(("POST", "/api/orders"), got)
+        self.assertIn(("GET?", "/api/orders"), got)
+
+    def test_matching_call_replaces_the_guess(self):
+        got = self.found('fetch("/api/orders");apiGet("/api/orders");')
+        self.assertEqual({k for k in got if k[1] == "/api/orders"}, {("GET", "/api/orders")})
